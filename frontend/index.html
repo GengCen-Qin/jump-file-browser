@@ -182,7 +182,7 @@ function renderFiles(data) {
         <td>📄 ${e.name}</td>
         <td class="size">${fmtSize(e.size)}</td>
         <td class="mtime">${e.mtime}</td>
-        <td><button class="dl-btn" onclick="download('${fullPath.replace(/'/g, "\\'")}')">下载</button></td></tr>`;
+        <td><button class="dl-btn" onclick="download('${fullPath.replace(/'/g, "\\'")}', this)">下载</button></td></tr>`;
     }
   });
   html += "</table>";
@@ -190,13 +190,13 @@ function renderFiles(data) {
   setStatus("已连接", "ok");
 }
 
-async function download(path) {
+async function download(path, btn) {
   const filename = path.split("/").pop();
   setStatus(`下载中: ${filename}...`, "");
   
-  // 禁用所有下载按钮防止重复点击
-  const btns = document.querySelectorAll(".dl-btn");
-  btns.forEach(b => { b.disabled = true; b.textContent = "下载中..."; });
+  // 禁用当前按钮防止重复点击
+  btn.disabled = true;
+  btn.textContent = "下载中...";
   
   try {
     const res = await fetch(`/api/download?asset=${encodeURIComponent(currentAsset)}&path=${encodeURIComponent(path)}`);
@@ -217,7 +217,8 @@ async function download(path) {
     alert("下载失败: " + e.message);
   } finally {
     // 恢复按钮状态
-    btns.forEach(b => { b.disabled = false; b.textContent = "下载"; });
+    btn.disabled = false;
+    btn.textContent = "下载";
   }
 }
 
