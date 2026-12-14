@@ -2,6 +2,28 @@
 
 通过 JumpServer 堡垒机浏览和下载远程服务器上的文件。
 
+## 快速开始
+
+```bash
+# 1. 克隆项目
+git clone https://github.com/GengCen-Qin/jump-file-browser.git
+cd jump-file-browser
+
+# 2. 配置 SSH（编辑 ~/.ssh/config，添加 Host jump 配置，见下文「前置条件」）
+
+# 3. 启动服务
+python3 backend/web_server.py
+
+# 4. 浏览器打开 http://127.0.0.1:8765
+```
+
+如果堡垒机需要 TOTP 双因素认证，启动前设置取码命令：
+
+```bash
+export JFB_TOTP_CMD="oathtool --totp -b 你的种子"
+python3 backend/web_server.py
+```
+
 ## 原理
 
 JumpServer 不支持标准 SFTP/SCP，本工具通过模拟终端交互实现文件访问：
