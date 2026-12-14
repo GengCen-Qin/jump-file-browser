@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""JumpServer 文件浏览器启动脚本。
+
+用法:
+  jfb                    启动服务（默认 http://127.0.0.1:8765）
+  jfb --port 9000        指定端口
+"""
+import os
+import subprocess
+import sys
+
+BACKEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backend", "web_server.py")
+
+
+def main():
+    env = os.environ.copy()
+    args = sys.argv[1:]
+    if "--port" in args:
+        idx = args.index("--port")
+        if idx + 1 < len(args):
+            env["JFB_PORT"] = args[idx + 1]
+    os.execvp("python3", ["python3", BACKEND])
+
+
+if __name__ == "__main__":
+    main()
