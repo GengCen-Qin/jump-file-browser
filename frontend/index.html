@@ -191,7 +191,13 @@ function renderFiles(data) {
 }
 
 async function download(path) {
-  setStatus("下载中...", "");
+  const filename = path.split("/").pop();
+  setStatus(`下载中: ${filename}...`, "");
+  
+  // 禁用所有下载按钮防止重复点击
+  const btns = document.querySelectorAll(".dl-btn");
+  btns.forEach(b => { b.disabled = true; b.textContent = "下载中..."; });
+  
   try {
     const res = await fetch(`/api/download?asset=${encodeURIComponent(currentAsset)}&path=${encodeURIComponent(path)}`);
     if (!res.ok) {
@@ -199,7 +205,6 @@ async function download(path) {
       throw new Error(err.error || "下载失败");
     }
     const blob = await res.blob();
-    const filename = path.split("/").pop();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -210,6 +215,9 @@ async function download(path) {
   } catch (e) {
     setStatus("下载失败", "err");
     alert("下载失败: " + e.message);
+  } finally {
+    // 恢复按钮状态
+    btns.forEach(b => { b.disabled = false; b.textContent = "下载"; });
   }
 }
 
