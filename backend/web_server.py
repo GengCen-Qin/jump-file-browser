@@ -119,7 +119,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         elif parsed.path == "/api/browse":
             asset = qs.get("asset", [""])[0]
-            path = qs.get("path", ["~"])[0]
+            path = unquote(qs.get("path", ["~"])[0])
             try:
                 self._json(self._browse(asset, path))
             except Exception as e:
@@ -127,7 +127,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         elif parsed.path == "/api/download":
             asset = qs.get("asset", [""])[0]
-            path = qs.get("path", [""])[0]
+            path = unquote(qs.get("path", [""])[0])
             try:
                 self._download(asset, path)
             except Exception as e:
@@ -176,9 +176,14 @@ class Handler(SimpleHTTPRequestHandler):
     def _browse(self, asset, path):
         """ls -la 解析为文件列表。"""
         sess = pool.get(asset)
+        # 展开 ~ 为 $HOME（shell_quote 会转义，所以用双引号让 shell 展开变量）
+        if path.startswith("~"):
+            path = '"$HOME"' + path[1:]
+        else:
+            path = shell_quote(path)
         # 类型|大小|修改时间|名称；用 $'\t' 保证 sort 拿到真 tab
         cmd = (
-            f"cd {shell_quote(path)} 2>/dev/null && "
+            f"cd {path} 2>/dev/null && "
             f"find . -maxdepth 1 -printf '%y\\t%s\\t%TY-%Tm-%Td %TH:%TM\\t%f\\n' 2>/dev/null "
             f"| sort -t $'\\t' -k4"
         )
@@ -204,8 +209,14 @@ class Handler(SimpleHTTPRequestHandler):
     def _download(self, asset, path):
         """base64 分块传输 + md5 校验。"""
         sess = pool.get(asset)
+        # 展开 ~ 为 $HOME
+        if path.startswith("~"):
+            path = '"$HOME"' + path[1:]
+            remote_path = path
+        else:
+            remote_path = shell_quote(path)
         # 先取远端 md5 和大小
-        meta_out = sess.exec(f"md5sum {shell_quote(path)}; stat -c%s {shell_quote(path)}", timeout=30)
+        meta_out = sess.exec(f"md5sum {remote_path}; stat -c%s {remote_path}", timeout=30)
         lines = meta_out.strip().split("\n")
         remote_md5 = lines[0].split()[0] if lines else ""
         remote_size = int(lines[1]) if len(lines) > 1 and lines[1].strip().isdigit() else 0
@@ -214,7 +225,7 @@ class Handler(SimpleHTTPRequestHandler):
         if remote_size > 10 * 1024 * 1024:
             raise RuntimeError(f"文件过大（{remote_size} bytes），当前版本仅支持 10M 以内")
 
-        b64_out = sess.exec(f"base64 {shell_quote(path)}", timeout=300)
+        b64_out = sess.exec(f"base64 {remote_path}", timeout=300)
         # 清洗：只保留合法 base64 字符
         b64_data = re.sub(r"[^A-Za-z0-9+/=]", "", b64_out)
         raw = base64.b64decode(b64_data)
