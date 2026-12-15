@@ -17,7 +17,7 @@ python3 backend/web_server.py
 # 4. 浏览器打开 http://127.0.0.1:8765
 ```
 
-如果堡垒机需要 TOTP 双因素认证，启动前设置取码命令：
+如果堡垒机需要 TOTP 双因素认证，启动前设置取码命令（不设置也可以，页面会弹窗让你手动输入）：
 
 ```bash
 export JFB_TOTP_CMD="oathtool --totp -b 你的种子"
@@ -53,35 +53,20 @@ Host jump
 
 确保能用 `ssh jump` 直接登录（会进入 JumpServer 菜单）。
 
-### 2. TOTP 双因素认证（可选但推荐）
+### 2. TOTP 双因素认证（可选）
 
-如果堡垒机连接资产时需要动态验证码，可以配置自动取码工具。
+连接资产时如果堡垒机要求 2FA：
 
-**安装 oathtool：**
+- **默认**：页面会弹出输入框，手动输入 Authenticator App 中的动态码即可。
+- **自动取码**（可选）：配置环境变量 `JFB_TOTP_CMD`，服务会自动执行该命令获取验证码，无需手动输入：
+
 ```bash
-# Debian/Ubuntu
-sudo apt install oathtool
-
-# macOS
-brew install oath-toolkit
-
-# CentOS/RHEL
-sudo yum install oathtool
+# 例：使用 oathtool（种子密钥请替换为自己的）
+export JFB_TOTP_CMD="oathtool --totp -b <你的TOTP种子>"
+python3 backend/web_server.py
 ```
 
-**配置取码命令：**
-
-创建一个脚本（如 `~/.local/bin/get_totp_code`）：
-```bash
-#!/bin/bash
-oathtool --totp -b '你的TOTP种子密钥'
-```
-
-确保脚本可执行：`chmod +x ~/.local/bin/get_totp_code`
-
-然后在环境变量中包含该路径，或修改 `backend/jumpserver.py` 中的 `TOTP_CMD` 配置。
-
-没有配置自动取码时，工具会提示手动输入验证码。
+没有配置 `JFB_TOTP_CMD` 时，工具会在需要时弹窗让你手动输入验证码。
 
 ### 3. Python 环境
 
@@ -159,9 +144,9 @@ curl 'http://127.0.0.1:8765/api/download?asset=资产ID&path=/home/user/file.txt
 - 查看服务日志输出
 
 **验证码取码失败**
-- 确认取码命令可用：手动运行测试
-- 检查 TOTP 种子是否正确
-- 工具会自动等待 TOTP 窗口，如果仍失败可手动输入
+- 未配置 `JFB_TOTP_CMD` 时，页面会弹窗手动输入，直接填 Authenticator App 的码即可
+- 如果配置了自动取码但失败，手动运行该命令确认能输出纯数字验证码
+- 工具会自动等待 TOTP 窗口切换，避免刚发出就过期
 
 **下载超时**
 - 大文件（>5M）可能需要较长等待时间
@@ -181,17 +166,16 @@ jump-file-browser/
     └── index.html         # Web UI
 ```
 
-## 配置自定义取码命令
+## 配置自动取码
 
-如果需要修改自动取码命令，编辑 `backend/jumpserver.py`：
+默认情况下，需要 2FA 时页面会弹窗让你手动输入验证码。如果希望全自动，通过环境变量指定取码命令：
 
-```python
-# 默认使用 get_totp_code 命令
-TOTP_CMD = ["get_totp_code"]
-
-# 或修改为你的命令
-TOTP_CMD = ["your-custom-totp-command"]
+```bash
+export JFB_TOTP_CMD="oathtool --totp -b <你的TOTP种子>"
+python3 backend/web_server.py
 ```
+
+任何能输出纯数字验证码的命令都可以，例如调用内部密钥服务的脚本。注意种子包含敏感信息，建议放在不提交的 shell 配置里。
 
 ## 安全说明
 

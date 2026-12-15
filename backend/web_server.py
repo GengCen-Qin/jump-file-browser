@@ -22,7 +22,7 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from jumpserver import SessionPool
+from jumpserver import SessionPool, MfaRequiredError
 
 PORT = int(os.environ.get("JFB_PORT", "8765"))
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend")
@@ -122,6 +122,8 @@ class Handler(SimpleHTTPRequestHandler):
             path = unquote(qs.get("path", ["~"])[0])
             try:
                 self._json(self._browse(asset, path))
+            except MfaRequiredError:
+                self._json({"mfa_required": True}, 401)
             except Exception as e:
                 self._json({"error": str(e)}, 500)
 
@@ -130,6 +132,8 @@ class Handler(SimpleHTTPRequestHandler):
             path = unquote(qs.get("path", [""])[0])
             try:
                 self._download(asset, path)
+            except MfaRequiredError:
+                self._json({"mfa_required": True}, 401)
             except Exception as e:
                 self._json({"error": str(e)}, 500)
 
@@ -147,9 +151,12 @@ class Handler(SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/connect":
             asset = body.get("asset", "")
+            code = (body.get("code") or "").strip() or None
             try:
-                sess = pool.get(asset)
+                sess = pool.get(asset, manual_code=code)
                 self._json({"ok": True, "asset": asset, "prompt": sess.text[-200:]})
+            except MfaRequiredError:
+                self._json({"mfa_required": True}, 401)
             except Exception as e:
                 self._json({"error": str(e)}, 500)
 
@@ -160,6 +167,8 @@ class Handler(SimpleHTTPRequestHandler):
                 sess = pool.get(asset)
                 out = sess.exec(command, timeout=body.get("timeout", 120))
                 self._json({"ok": True, "output": out})
+            except MfaRequiredError:
+                self._json({"mfa_required": True}, 401)
             except Exception as e:
                 self._json({"error": str(e)}, 500)
 

@@ -41,6 +41,10 @@ TOTP_PERIOD = 30
 TOTP_MIN_REMAINING = 6
 
 
+class MfaRequiredError(RuntimeError):
+    """需要用户手动提供 2FA 验证码。"""
+
+
 def strip_ansi(text):
     return ANSI_OSC.sub("", ANSI_CSI.sub("", text))
 
@@ -54,18 +58,18 @@ def totp_code():
     return code if re.fullmatch(r"\d{4,8}", code) else None
 
 
-def _wait_for_mfa(session, timeout=20.0):
-    """处理可能出现的 2FA 提示；返回 True 表示已处理或无需处理。"""
-    end = time.time() + timeout
+def _wait_for_mfa(session, manual_code=None):
+    """处理 2FA 提示：优先用传入的 code，否则尝试自动取码。"""
+    end = time.time() + 20.0
     while time.time() < end:
         session.drain()
         text = session.text
         if MFA_PROMPT.search(text):
-            code = totp_code()
+            code = manual_code or totp_code()
             if not code:
                 return False
             remaining = TOTP_PERIOD - (time.time() % TOTP_PERIOD)
-            if remaining < TOTP_MIN_REMAINING:
+            if not manual_code and remaining < TOTP_MIN_REMAINING:
                 time.sleep(remaining + 0.5)
                 code = totp_code() or code
             session.send(code + "\r")
@@ -163,8 +167,11 @@ class JumpSession:
 
     # ---------- 登录流程 ----------
 
-    def connect(self, asset):
-        """登录堡垒机并进入目标资产。asset 为资产 ID 或主机名。"""
+    def connect(self, asset, manual_code=None):
+        """登录堡垒机并进入目标资产。asset 为资产 ID 或主机名。
+
+        manual_code: 手动输入的 2FA 码；不传则尝试 JFB_TOTP_CMD 自动取码。
+        """
         self._spawn()
         self.asset = asset
         start = time.time()
@@ -176,8 +183,8 @@ class JumpSession:
             text = self.text
 
             if MFA_PROMPT.search(text):
-                if not _wait_for_mfa(self):
-                    raise RuntimeError("2FA 取码失败，请检查 TOTP 配置（JFB_TOTP_CMD 环境变量）")
+                if not _wait_for_mfa(self, manual_code):
+                    raise MfaRequiredError("需要 2FA 验证码")
                 continue
 
             if MAIN_MENU.search(text) and not sent:
@@ -245,14 +252,14 @@ class SessionPool:
     def __init__(self):
         self._sessions = {}
 
-    def get(self, asset, timeout=SESSION_IDLE_TIMEOUT):
+    def get(self, asset, timeout=SESSION_IDLE_TIMEOUT, manual_code=None):
         sess = self._sessions.get(asset)
         if sess and sess.alive() and (time.time() - sess.last_active) < timeout:
             return sess
         if sess:
             sess.close()
         sess = JumpSession()
-        sess.connect(asset)
+        sess.connect(asset, manual_code=manual_code)
         self._sessions[asset] = sess
         return sess
 
