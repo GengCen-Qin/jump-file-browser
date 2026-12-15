@@ -40,17 +40,6 @@
   .breadcrumb span { cursor: pointer; color: #89b4fa; font-size: 13px; }
   .breadcrumb span:hover { text-decoration: underline; }
   .breadcrumb .sep { color: #6c7086; cursor: default; }
-  /* 2FA 弹窗 */
-  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 100; align-items: center; justify-content: center; }
-  .modal-overlay.show { display: flex; }
-  .modal { background: #313244; border-radius: 8px; padding: 24px; width: 320px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
-  .modal h3 { font-size: 15px; margin-bottom: 6px; }
-  .modal p { font-size: 12px; color: #a6adc8; margin-bottom: 14px; }
-  .modal input { width: 100%; background: #1e1e2e; border: 1px solid #45475a; color: #cdd6f4; padding: 10px; border-radius: 4px; font-size: 18px; letter-spacing: 4px; text-align: center; }
-  .modal input:focus { outline: none; border-color: #89b4fa; }
-  .modal .modal-btns { display: flex; gap: 10px; margin-top: 16px; }
-  .modal .modal-btns button { flex: 1; }
-  .modal .btn-cancel { background: #45475a; color: #cdd6f4; }
 </style>
 </head>
 <body>
@@ -72,18 +61,6 @@
   </div>
 </main>
 
-<div class="modal-overlay" id="mfaModal">
-  <div class="modal">
-    <h3>需要 2FA 验证码</h3>
-    <p>堡垒机要求双因素认证，请输入 Authenticator App 中的动态码。</p>
-    <input type="text" id="mfaInput" maxlength="8" autocomplete="off" placeholder="000000">
-    <div class="modal-btns">
-      <button class="btn btn-cancel" onclick="cancelMfa()">取消</button>
-      <button class="btn" onclick="submitMfa()">提交</button>
-    </div>
-  </div>
-</div>
-
 <script>
 let currentAsset = null;
 let currentPath = "/home";
@@ -99,37 +76,9 @@ function setStatus(text, cls) {
 async function api(path, opts) {
   const res = await fetch(path, opts);
   const data = await res.json();
-  if (data.mfa_required) throw new MfaError();
   if (data.error) throw new Error(data.error);
   return data;
 }
-
-class MfaError extends Error {}
-
-// ---- 2FA 弹窗 ----
-let mfaResolve = null;
-
-function showMfaModal() {
-  $("mfaModal").classList.add("show");
-  $("mfaInput").value = "";
-  setTimeout(() => $("mfaInput").focus(), 50);
-  return new Promise(resolve => { mfaResolve = resolve; });
-}
-
-function submitMfa() {
-  const code = $("mfaInput").value.trim();
-  if (!/^\d{4,8}$/.test(code)) { $("mfaInput").style.borderColor = "#f38ba8"; return; }
-  $("mfaModal").classList.remove("show");
-  if (mfaResolve) { mfaResolve(code); mfaResolve = null; }
-}
-
-function cancelMfa() {
-  $("mfaModal").classList.remove("show");
-  if (mfaResolve) { mfaResolve(null); mfaResolve = null; }
-}
-
-$("mfaInput").addEventListener("keydown", e => { if (e.key === "Enter") submitMfa(); });
-$("mfaInput").addEventListener("input", () => { $("mfaInput").style.borderColor = ""; });
 
 async function loadAssets() {
   try {
@@ -152,9 +101,13 @@ async function connectAsset(assetId, el) {
   document.querySelectorAll(".asset-item").forEach(x => x.classList.remove("active"));
   el.classList.add("active");
   currentAsset = assetId;
-  setStatus("连接中...", "");
+  setStatus("连接中（可能需要 2FA）...", "");
   try {
-    await doConnect(assetId);
+    await api("/api/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asset: assetId })
+    });
     setStatus("已连接", "ok");
     browse(currentPath);
   } catch (e) {
@@ -163,57 +116,23 @@ async function connectAsset(assetId, el) {
   }
 }
 
-// 带 2FA 自动重试的连接流程
-async function doConnect(assetId, code) {
-  try {
-    const opts = {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ asset: assetId, ...(code ? { code } : {}) })
-    };
-    return await api("/api/connect", opts);
-  } catch (e) {
-    if (e instanceof MfaError) {
-      const manualCode = await showMfaModal();
-      if (!manualCode) throw new Error("已取消 2FA 输入");
-      return doConnect(assetId, manualCode);
-    }
-    throw e;
-  }
-}
-
 function navigate() {
   currentPath = $("pathInput").value.trim() || "/";
   browse(currentPath);
 }
 
-async function browse(path) {
+function browse(path) {
   currentPath = path;
   $("pathInput").value = path;
   renderBreadcrumb(path);
   $("fileList").innerHTML = '<div class="loading">加载中...</div>';
 
-  try {
-    const data = await api(`/api/browse?asset=${encodeURIComponent(currentAsset)}&path=${encodeURIComponent(path)}`);
-    renderFiles(data);
-  } catch (e) {
-    if (e instanceof MfaError) {
-      // 会话过期，重新连接后重试
-      setStatus("会话已断开，需要重新认证...", "");
-      try {
-        await doConnect(currentAsset);
-        setStatus("已连接", "ok");
-        const data = await api(`/api/browse?asset=${encodeURIComponent(currentAsset)}&path=${encodeURIComponent(path)}`);
-        renderFiles(data);
-      } catch (e2) {
-        $("fileList").innerHTML = `<div class="error">${e2.message}</div>`;
-        setStatus("浏览失败", "err");
-      }
-    } else {
+  api(`/api/browse?asset=${encodeURIComponent(currentAsset)}&path=${encodeURIComponent(path)}`)
+    .then(data => renderFiles(data))
+    .catch(e => {
       $("fileList").innerHTML = `<div class="error">${e.message}</div>`;
       setStatus("浏览失败", "err");
-    }
-  }
+    });
 }
 
 function renderBreadcrumb(path) {
@@ -280,19 +199,9 @@ async function download(path, btn) {
   btn.textContent = "下载中...";
   
   try {
-    let res = await fetch(`/api/download?asset=${encodeURIComponent(currentAsset)}&path=${encodeURIComponent(path)}`);
-    if (res.status === 401) {
-      const data = await res.json().catch(() => ({}));
-      if (data.mfa_required) {
-        // 会话过期，重新认证后重试
-        setStatus("会话已断开，需要重新认证...", "");
-        await doConnect(currentAsset);
-        setStatus(`下载中: ${filename}...`, "");
-        res = await fetch(`/api/download?asset=${encodeURIComponent(currentAsset)}&path=${encodeURIComponent(path)}`);
-      }
-    }
+    const res = await fetch(`/api/download?asset=${encodeURIComponent(currentAsset)}&path=${encodeURIComponent(path)}`);
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
+      const err = await res.json();
       throw new Error(err.error || "下载失败");
     }
     const blob = await res.blob();
